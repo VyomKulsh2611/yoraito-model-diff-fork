@@ -374,7 +374,7 @@ def generate_html(report: DiffReport) -> str:
     if report.value_effects:
         h.append(f"<h2>{e(_effects_title(report))}</h2><table><tr><th>Cell</th><th>Old Value</th><th>New Value</th></tr>")
         for fx in report.value_effects[:EFFECTS_MAX]:
-            h.append(f"<tr class='changed'><td>{e(_labelled(f"{fx.sheet}!{fx.cell}", fx))}</td><td>{e(_shown(fx.old_value))}</td><td>{e(_shown(fx.new_value))}</td></tr>")
+            h.append(f"<tr class='changed'><td>{e(_labelled(fx.sheet + '!' + fx.cell, fx))}</td><td>{e(_shown(fx.old_value))}</td><td>{e(_shown(fx.new_value))}</td></tr>")
         h.append("</table>")
 
     if report.changes:
