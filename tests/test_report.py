@@ -133,3 +133,61 @@ def test_no_changes_report():
     assert "Total changes: 0" in console
     md = generate_markdown(result)
     assert "Total changes | 0" in md
+
+
+def test_reports_name_changed_sheets_flag_typed_values_and_drop_float_noise(tmp_path):
+    """A formula overwritten with a typed number is a check, the sheet it is on is not called unchanged,
+    and binary float noise (1400000.0000000002) does not reach a person-facing report."""
+    from openpyxl import Workbook
+
+    from yoraito_model_diff.report import generate_console, generate_html, generate_markdown
+    from yoraito_model_diff.result import compare_paths
+
+    def book(path, rent_q4, growth):
+        wb = Workbook()
+        a = wb.active
+        a.title = "Assumptions"
+        a["A1"], a["B1"] = "Growth", growth
+        a["A2"], a["B2"] = "Rent", 96000
+        p = wb.create_sheet("P&L")
+        p["A1"], p["B1"], p["C1"] = "Revenue", 1250000, "=B1*(1+Assumptions!B1)"
+        p["A2"], p["B2"], p["C2"] = "Rent", "=Assumptions!$B$2", rent_q4
+        n = wb.create_sheet("Notes")
+        n["A1"] = "Made-up figures"
+        wb.save(path)
+
+    a, b = tmp_path / "v1.xlsx", tmp_path / "v2.xlsx"
+    book(a, "=Assumptions!$B$2", 0.12)
+    book(b, 120000, 0.15)
+    report = compare_paths(str(a), str(b))
+    typed = [c for c in report.checks if c.code == "formula_to_value"]
+    assert len(typed) == 1 and typed[0].sheet == "P&L" and typed[0].cell == "C2" and typed[0].severity == "high"
+    assert "=Assumptions!$B$2" in typed[0].message
+    assert report.summary.checks_failed == len(report.checks)
+    assert report.sheets.unchanged == ["Assumptions", "P&L", "Notes"]  # JSON meaning unchanged: in both files
+
+    console = generate_console(report, show_formulas=True)
+    markdown = generate_markdown(report)
+    html = generate_html(report)
+    for text, sheets in ((console, "Assumptions, P&L"), (markdown, "Assumptions, P&L"), (html, "Assumptions, P&amp;L")):
+        assert "Sheets unchanged" not in text
+        assert f"Sheets with changes:{'</strong>' if text is html else '**' if text is markdown else ''} {sheets}" in text
+        assert "Notes" in text
+        assert "replaced by a typed value" in text
+    assert "Sheets with no changes: Notes" in console
+    assert "-> (typed value)" in console and "-> None" not in console
+    assert "(typed value)" in markdown and "`None`" not in markdown
+
+
+def test_float_noise_is_display_only():
+    from yoraito_model_diff.report import _rep, _shown
+
+    assert _shown(1400000.0000000002) == "1400000.0"
+    assert _shown(1901093.7499999995) == "1901093.75"
+    assert _shown(0.15) == "0.15"
+    assert _shown(1e-12) == "1e-12"
+    assert _shown(1756160.0000000007) == "1756160.0"
+    assert _shown(667340.8000000003) == "667340.8"
+    assert _rep("Revenue") == "'Revenue'"
+    assert _rep(466160.00000000023) == "466160.0"
+    assert _shown(None) == "" and _shown(True) == "True"

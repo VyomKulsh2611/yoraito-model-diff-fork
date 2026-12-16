@@ -6,6 +6,10 @@ All notable changes. This project is a pre-1.0 preview; the result schema is ver
 ## Unreleased (0.1.0 preview)
 
 ### Added
+- **Typed-over formula check:** a cell that held a formula in the old file and a typed value in the new one is a
+  `formula_to_value` check (high): "1 formula was replaced by a typed value on sheet 'P&L' (first: E6, was
+  =Assumptions!$B$5)". It counts in `checks_failed`, and the HTML report now lists the checks like the console and
+  Markdown reports.
 - **MCP folder compare:** `modeldiff_compare_folder` compares the two `.xlsx`/`.csv` files in a folder, older
   first, so a person can name one folder instead of two full paths.
 - **Hosted MCP files:** with `YORAITO_MCP_HOSTED=1`, the MCP tools accept HTTPS URLs for `file_a`/`file_b`,
@@ -87,6 +91,12 @@ All notable changes. This project is a pre-1.0 preview; the result schema is ver
 - `build_installer.py` takes `--out` and uses absolute paths (it could not build from another folder).
 
 ### Fixed
+- **Report wording:** text, Markdown and HTML reports printed every sheet present in both files as "Sheets
+  unchanged", even sheets with changes. They now say "Sheets with changes" and "Sheets with no changes". The JSON
+  field `sheets.unchanged` keeps its meaning (in both files under the same name).
+- **Typed values:** a side with no formula shows "(typed value)" instead of `None`.
+- **Float noise:** person-facing reports show 1400000.0 instead of 1400000.0000000002 (15 significant digits).
+  JSON keeps the exact values.
 - A sheet identical in both versions had every formula that points at another sheet reported as changed.
 - A cell holding an empty string was reported as removed when the other file had no cell there.
 - Formulas stored with a leading "=" inside the formula element were shown as `==B1+B2`.
