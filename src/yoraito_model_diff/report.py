@@ -27,8 +27,39 @@ def _by_sheet(report: DiffReport) -> dict[str, list[Change]]:
     return grouped
 
 
+def _num(value):
+    """A float as a person reads it: binary noise such as 1400000.0000000002 removed by keeping 15 significant
+    digits (what a double holds reliably). Display only; the JSON report keeps the exact values."""
+    if isinstance(value, float) and value == value and abs(value) != float("inf"):
+        return float(format(value, ".15g"))
+    return value
+
+
 def _shown(value) -> str:
-    return "" if value is None else str(value)
+    return "" if value is None else str(_num(value))
+
+
+def _rep(value) -> str:
+    """Console form: text quoted as before, numbers without float noise."""
+    return repr(_num(value))
+
+
+TYPED_VALUE = "(typed value)"
+
+
+def _formula_shown(formula: str | None) -> str:
+    """A side without a formula held a typed value (or nothing): say so instead of printing None."""
+    return formula if formula else TYPED_VALUE
+
+
+def _sheet_lines(report: DiffReport) -> tuple[list[str], list[str]]:
+    """Sheets in both files, split into those with something to look at and those with none.
+    (``sheets.unchanged`` in the JSON means "in both files under the same name", not "no changes".)"""
+    touched = {c.sheet for c in report.changes} | {s.sheet for s in report.structure} | {
+        e.sheet for e in report.value_effects}
+    with_changes = [n for n in report.sheets.unchanged if n in touched]
+    without = [n for n in report.sheets.unchanged if n not in touched]
+    return with_changes, without
 
 
 def _old(c: Change):
@@ -78,8 +109,11 @@ def generate_console(report: DiffReport, show_formulas: bool = False, show_shift
         lines.append(f"Sheets removed: {', '.join(report.sheets.removed)}")
     if report.sheets.renamed:
         lines.append("Sheets renamed: " + ", ".join(f"{r.old} -> {r.new}" for r in report.sheets.renamed))
-    if report.sheets.unchanged:
-        lines.append(f"Sheets unchanged: {', '.join(report.sheets.unchanged)}")
+    with_changes, without = _sheet_lines(report)
+    if with_changes:
+        lines.append(f"Sheets with changes: {', '.join(with_changes)}")
+    if without:
+        lines.append(f"Sheets with no changes: {', '.join(without)}")
     lines.append("")
 
     s = report.summary
@@ -112,7 +146,7 @@ def generate_console(report: DiffReport, show_formulas: bool = False, show_shift
     if report.value_effects:
         lines.append(f"{_effects_title(report)}:")
         for e in report.value_effects[:EFFECTS_MAX]:
-            lines.append(f"  {e.sheet}!{e.cell}: {e.old_value!r} -> {e.new_value!r}")
+            lines.append(f"  {e.sheet}!{e.cell}: {_rep(e.old_value)} -> {_rep(e.new_value)}")
         if len(report.value_effects) > EFFECTS_MAX:
             lines.append(f"  ... and {len(report.value_effects) - EFFECTS_MAX} more")
         lines.append("")
@@ -154,14 +188,14 @@ def generate_console(report: DiffReport, show_formulas: bool = False, show_shift
         for c in report.changes[:CONSOLE_MAX]:
             where = f"{c.sheet}!{c.cell}"
             if c.type == "changed":
-                line = f"  {where}: {_old(c)!r} -> {_new(c)!r}"
+                line = f"  {where}: {_rep(_old(c))} -> {_rep(_new(c))}"
                 if c.old_formula or c.new_formula:
-                    line += f"  (formula: {c.old_formula} -> {c.new_formula})"
+                    line += f"  (formula: {_formula_shown(c.old_formula)} -> {_formula_shown(c.new_formula)})"
                 lines.append(line)
             elif c.type == "added":
-                lines.append(f"  {where}: + {_new(c)!r}")
+                lines.append(f"  {where}: + {_rep(_new(c))}")
             elif c.type == "removed":
-                lines.append(f"  {where}: - {_old(c)!r}")
+                lines.append(f"  {where}: - {_rep(_old(c))}")
             elif c.type == "format_changed":
                 lines.append(f"  {where}: format {c.old_format} -> {c.new_format}")
         if len(report.changes) > CONSOLE_MAX:
@@ -199,8 +233,11 @@ def generate_markdown(report: DiffReport) -> str:
         lines.append(f"**Sheets removed:** {', '.join(report.sheets.removed)}")
     if report.sheets.renamed:
         lines.append("**Sheets renamed:** " + ", ".join(f"{r.old} -> {r.new}" for r in report.sheets.renamed))
-    if report.sheets.unchanged:
-        lines.append(f"**Sheets unchanged:** {', '.join(report.sheets.unchanged)}")
+    with_changes, without = _sheet_lines(report)
+    if with_changes:
+        lines.append(f"**Sheets with changes:** {', '.join(with_changes)}")
+    if without:
+        lines.append(f"**Sheets with no changes:** {', '.join(without)}")
     lines.append("")
 
     nr = report.named_ranges
@@ -236,7 +273,9 @@ def generate_markdown(report: DiffReport) -> str:
                 if c.type == "changed":
                     lines.append(f"| {c.cell} | Changed | {_escape_md(_shown(_old(c)))} | {_escape_md(_shown(_new(c)))} |")
                     if c.old_formula or c.new_formula:
-                        lines.append(f"| | Formula | `{c.old_formula}` | `{c.new_formula}` |")
+                        old_f = f"`{c.old_formula}`" if c.old_formula else TYPED_VALUE
+                        new_f = f"`{c.new_formula}`" if c.new_formula else TYPED_VALUE
+                        lines.append(f"| | Formula | {old_f} | {new_f} |")
                 elif c.type == "added":
                     lines.append(f"| {c.cell} | Added | | {_escape_md(_shown(_new(c)))} |")
                 elif c.type == "removed":
@@ -303,6 +342,16 @@ def generate_html(report: DiffReport) -> str:
     if report.sheets.renamed:
         h.append("<p><strong>Sheets renamed:</strong> "
                  + e(", ".join(f"{r.old} -> {r.new}" for r in report.sheets.renamed)) + "</p>")
+    with_changes, without = _sheet_lines(report)
+    if with_changes:
+        h.append(f"<p><strong>Sheets with changes:</strong> {e(', '.join(with_changes))}</p>")
+    if without:
+        h.append(f"<p><strong>Sheets with no changes:</strong> {e(', '.join(without))}</p>")
+    if report.checks:
+        # The shareable report carries the same checks as the console and Markdown ones.
+        h.append("<h2>Checks</h2><ul>")
+        h += [f"<li><strong>[{e(c.severity)}]</strong> {e(c.message)}</li>" for c in report.checks]
+        h.append("</ul>")
 
     nr = report.named_ranges
     if nr.added or nr.removed or nr.changed:
@@ -332,7 +381,7 @@ def generate_html(report: DiffReport) -> str:
                 if c.type == "changed":
                     h.append(f"<tr class='changed'><td>{cell}</td><td>Changed</td><td>{e(_shown(_old(c)))}</td><td>{e(_shown(_new(c)))}</td></tr>")
                     if c.old_formula or c.new_formula:
-                        h.append(f"<tr class='changed'><td></td><td>Formula</td><td><code>{e(_shown(c.old_formula))}</code></td><td><code>{e(_shown(c.new_formula))}</code></td></tr>")
+                        h.append(f"<tr class='changed'><td></td><td>Formula</td><td><code>{e(_formula_shown(c.old_formula))}</code></td><td><code>{e(_formula_shown(c.new_formula))}</code></td></tr>")
                 elif c.type == "added":
                     h.append(f"<tr class='added'><td>{cell}</td><td>Added</td><td></td><td>{e(_shown(_new(c)))}</td></tr>")
                 elif c.type == "removed":

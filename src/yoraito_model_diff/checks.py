@@ -114,6 +114,15 @@ def _value_unmoved(diff: DiffResult) -> list[tuple[str, str]]:
     return hits
 
 
+def _formula_to_value(diff: DiffResult) -> list[tuple[str, str, str]]:
+    """Cells that held a formula in A and a typed value in B: they stopped following their inputs."""
+    hits: list[tuple[str, str, str]] = []
+    for c in diff.cell_changes:
+        if c.change_type == "changed" and c.old_formula and not c.new_formula and c.new_value is not None:
+            hits.append((c.sheet, c.cell_ref, c.old_formula))
+    return hits
+
+
 def _grouped(hits: list[tuple[str, ...]]) -> dict[str, list[tuple[str, ...]]]:
     out: dict[str, list[tuple[str, ...]]] = {}
     for hit in hits:
@@ -140,6 +149,15 @@ def run_checks(model_a: Model, model_b: Model, diff: DiffResult) -> list[Check]:
             code="ref_to_blank", severity="medium", sheet=sheet, cell=first_cell,
             message=f"{n} formula{'s' if n > 1 else ''} on sheet '{sheet}' read empty cell(s) on a newly "
                     f"inserted row or column ({detail}); fill the input or the model will show 0."))
+
+    for sheet, hits in _grouped(_formula_to_value(diff)).items():
+        first, formula = hits[0][1], hits[0][2]
+        n = len(hits)
+        checks.append(Check(
+            code="formula_to_value", severity="high", sheet=sheet, cell=first,
+            message=f"{n} formula{'s were' if n > 1 else ' was'} replaced by a typed value on sheet '{sheet}' "
+                    f"(first: {first}, was {formula}); {'they' if n > 1 else 'it'} no longer "
+                    f"update{'' if n > 1 else 's'} when the inputs change."))
 
     for sheet, hits in _grouped(_value_unmoved(diff)).items():
         first = hits[0][1]
